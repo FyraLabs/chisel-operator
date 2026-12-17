@@ -122,6 +122,30 @@ A Helm chart is also available as an OCI artifact. You can install it using the 
 helm install chisel-operator oci://ghcr.io/fyralabs/chisel-operator/chisel-operator
 ```
 
+## Upgrading from older versions
+
+This release upgrades `kube`, `k8s-openapi`, and `schemars` to their latest versions. There are no CRD API version changes — the operator still uses `chisel-operator.io/v1` — and existing `ExitNode` and `ExitNodeProvisioner` resources remain valid. No conversion webhook or manual data migration is needed.
+
+### Kubernetes version support
+
+- Supported and tested Kubernetes versions: **1.33–1.37** (via `kube` 5.3 and `k8s-openapi` 0.29).
+- Older clusters (1.28–1.32) may continue to work because the operator only uses stable `core/v1` and `apps/v1` APIs, but they are outside the officially supported range.
+- Building from source now requires Rust **1.95.0 or newer**.
+
+### Updating the CRDs
+
+The CRD schemas were regenerated and include minor validation/documentation changes (for example, `spec.port` now enforces the `u16` maximum of `65535`). Apply the updated CRDs when upgrading:
+
+- **Kustomize:** re-run `kubectl apply -k ...` as described in [Cluster Installation](#cluster-installation).
+- **Helm:** `helm upgrade ...` with `createCrds: true` (the default) updates the CRDs.
+- **Helm with `createCrds: false` or manually managed CRDs:** apply the CRD manifests yourself:
+
+```bash
+kubectl apply -f deploy/crd/exit-node.yaml -f deploy/crd/exit-node-provisioner.yaml
+```
+
+If you are upgrading from a version older than v0.7.0 and still use labels to select exit nodes, see the [Labels vs Annotations migration note](#migration-note-labels-vs-annotations-v070).
+
 ### Helm chart configuration examples
 
 If you'd like to customize the operator pod further (for example, mount a config or add additional env vars), you can pass values to the Helm chart. Examples:

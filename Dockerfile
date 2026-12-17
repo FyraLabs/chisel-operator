@@ -1,4 +1,4 @@
-FROM docker.io/library/rust:1.89.0-slim-trixie AS build-env
+FROM docker.io/library/rust:1.95.0-slim-trixie AS build-env
 
 RUN apt-get update
 RUN apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev clang mold git

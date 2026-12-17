@@ -32,8 +32,7 @@ use k8s_openapi::api::{
 };
 use kube::{
     api::{Api, ListParams, Patch, PatchParams, ResourceExt},
-    core::ObjectMeta,
-    error::ErrorResponse,
+    core::{ObjectMeta, Status},
     runtime::{
         controller::Action,
         finalizer::{self, Event},
@@ -147,7 +146,7 @@ async fn find_exit_node_from_annotation(
     if let Some(ns) = explicit_namespace {
         // Namespace explicitly specified, search only there
         let nodes: Api<ExitNode> = Api::namespaced(ctx.client.clone(), ns);
-        let node_list = nodes.list(&ListParams::default().timeout(30)).await.ok()?;
+        let node_list = nodes.list(&ListParams::default()).await.ok()?;
         return node_list.items.into_iter().find(|node| {
             node.metadata
                 .name
@@ -160,7 +159,7 @@ async fn find_exit_node_from_annotation(
     // No namespace specified - only search the service's namespace
     // For cross-namespace lookup, use explicit "namespace/name" format
     let nodes: Api<ExitNode> = Api::namespaced(ctx.client.clone(), og_namespace);
-    let node_list = nodes.list(&ListParams::default().timeout(30)).await.ok()?;
+    let node_list = nodes.list(&ListParams::default()).await.ok()?;
     node_list.items.into_iter().find(|node| {
         node.metadata
             .name
@@ -182,7 +181,7 @@ async fn find_exit_node_provisioner_from_annotation(
     let (namespace, name) = parse_provisioner_value(default_namespace, query);
 
     let nodes: Api<ExitNodeProvisioner> = Api::namespaced(ctx.client.clone(), namespace);
-    let node_list = nodes.list(&ListParams::default().timeout(30)).await.ok()?;
+    let node_list = nodes.list(&ListParams::default()).await.ok()?;
     info!(node_list = ?node_list, "node list");
     let result = node_list.items.into_iter().find(|node| {
         node.metadata
@@ -227,10 +226,8 @@ async fn find_free_exit_nodes(ctx: Arc<Context>) -> Result<Vec<ExitNode>, Reconc
     let svc_api: Api<Service> = Api::all(ctx.client.clone());
     let exit_node_api: Api<ExitNode> = Api::all(ctx.client.clone());
 
-    let svc_list = svc_api.list(&ListParams::default().timeout(30)).await?;
-    let exit_node_list = exit_node_api
-        .list(&ListParams::default().timeout(30))
-        .await?;
+    let svc_list = svc_api.list(&ListParams::default()).await?;
+    let exit_node_list = exit_node_api.list(&ListParams::default()).await?;
 
     let svc_list_filtered = svc_list
         .items
@@ -384,12 +381,14 @@ async fn exit_node_for_service(
         .to_owned();
 
     let oref = service.controller_owner_ref(&()).ok_or_else(|| {
-        ReconcileError::KubeError(kube::Error::Api(ErrorResponse {
-            code: 500,
-            message: "Service is missing owner reference".to_string(),
-            reason: "MissingOwnerReference".to_string(),
-            status: "Failure".to_string(),
-        }))
+        ReconcileError::KubeError(kube::Error::Api(
+            Status::failure(
+                "Service is missing owner reference",
+                "MissingOwnerReference",
+            )
+            .with_code(500)
+            .boxed(),
+        ))
     })?;
 
     // try to find exit node from name within the service's namespace, and return if found
@@ -487,7 +486,7 @@ async fn reconcile_svcs(obj: Arc<Service>, ctx: Arc<Context>) -> Result<Action, 
 
     let obj = svc.clone();
 
-    let node_list = nodes.list(&ListParams::default().timeout(30)).await?;
+    let node_list = nodes.list(&ListParams::default()).await?;
 
     // Check if service has explicitly set an exit node name via annotation
     let exit_node_name_from_meta = obj
@@ -650,12 +649,11 @@ async fn reconcile_svcs(obj: Arc<Service>, ctx: Arc<Context>) -> Result<Action, 
     )
     .await
     .map_err(|e| {
-        crate::error::ReconcileError::KubeError(kube::Error::Api(kube::error::ErrorResponse {
-            code: 500,
-            message: "Error applying finalizer".to_string(),
-            reason: e.to_string(),
-            status: "Failure".to_string(),
-        }))
+        crate::error::ReconcileError::KubeError(kube::Error::Api(
+            Status::failure("Error applying finalizer", &e.to_string())
+                .with_code(500)
+                .boxed(),
+        ))
     })
 }
 
@@ -894,12 +892,14 @@ async fn reconcile_nodes(obj: Arc<ExitNode>, ctx: Arc<Context>) -> Result<Action
         )
         .await
         .map_err(|e| {
-            crate::error::ReconcileError::KubeError(kube::Error::Api(kube::error::ErrorResponse {
-                code: 500,
-                message: format!("Error applying finalizer for {}", obj.name_any()),
-                reason: e.to_string(),
-                status: "Failure".to_string(),
-            }))
+            crate::error::ReconcileError::KubeError(kube::Error::Api(
+                Status::failure(
+                    &format!("Error applying finalizer for {}", obj.name_any()),
+                    &e.to_string(),
+                )
+                .with_code(500)
+                .boxed(),
+            ))
         })
     } else {
         Ok(Action::requeue(Duration::from_secs(3600)))
