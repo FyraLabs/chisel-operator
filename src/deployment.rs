@@ -15,7 +15,10 @@ use k8s_openapi::{
     },
     apimachinery::pkg::apis::meta::v1::LabelSelector,
 };
-use kube::{core::ObjectMeta, error::ErrorResponse, Resource};
+use kube::{
+    core::{ObjectMeta, Status},
+    Resource,
+};
 use tracing::{info, instrument, trace};
 
 const CHISEL_IMAGE: &str = "jpillora/chisel";
@@ -167,12 +170,11 @@ pub async fn create_pod_template(
     exit_node: &ExitNode,
 ) -> Result<PodTemplateSpec, ReconcileError> {
     let service_name = source.metadata.name.as_ref().ok_or_else(|| {
-        ReconcileError::KubeError(kube::Error::Api(ErrorResponse {
-            code: 500,
-            message: "Service is missing name".to_string(),
-            reason: "MissingServiceName".to_string(),
-            status: "Failure".to_string(),
-        }))
+        ReconcileError::KubeError(kube::Error::Api(
+            Status::failure("Service is missing name", "MissingServiceName")
+                .with_code(500)
+                .boxed(),
+        ))
     })?;
 
     let mut args = vec!["client".to_string()];
@@ -243,23 +245,24 @@ pub async fn create_owned_deployment(
     exit_node: &ExitNode,
 ) -> Result<Deployment, ReconcileError> {
     let oref = exit_node.controller_owner_ref(&()).ok_or_else(|| {
-        ReconcileError::KubeError(kube::Error::Api(ErrorResponse {
-            code: 500,
-            message: "Service is missing owner reference".to_string(),
-            reason: "MissingOwnerReference".to_string(),
-            status: "Failure".to_string(),
-        }))
+        ReconcileError::KubeError(kube::Error::Api(
+            Status::failure(
+                "Service is missing owner reference",
+                "MissingOwnerReference",
+            )
+            .with_code(500)
+            .boxed(),
+        ))
     })?;
 
     // cross namespace owner reference is not allowed so we link to exit node as its owner
 
     let service_name = source.metadata.name.as_ref().ok_or_else(|| {
-        ReconcileError::KubeError(kube::Error::Api(ErrorResponse {
-            code: 500,
-            message: "Service is missing name".to_string(),
-            reason: "MissingServiceName".to_string(),
-            status: "Failure".to_string(),
-        }))
+        ReconcileError::KubeError(kube::Error::Api(
+            Status::failure("Service is missing name", "MissingServiceName")
+                .with_code(500)
+                .boxed(),
+        ))
     })?;
 
     Ok(Deployment {
@@ -269,14 +272,14 @@ pub async fn create_owned_deployment(
             // namespace: exit_node.metadata.namespace.clone(),
             ..Default::default()
         },
-        spec: Some(DeploymentSpec {
+        spec: DeploymentSpec {
             template: create_pod_template(source, exit_node).await?,
             selector: LabelSelector {
                 match_labels: Some([("tunnel".to_string(), service_name.to_owned())].into()),
                 ..Default::default()
             },
             ..Default::default()
-        }),
+        },
         ..Default::default()
     })
 }

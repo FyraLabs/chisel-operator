@@ -25,7 +25,7 @@ pub async fn get_exit_nodes_by_ip(
         }
     };
     Ok(exit_node_api
-        .list(&ListParams::default().timeout(30))
+        .list(&ListParams::default())
         .await?
         .items
         .into_iter()
